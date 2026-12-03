@@ -9,7 +9,7 @@ on:
 
 jobs:
   ci:
-    runs-on: creo-latest
+    runs-on: creo-small
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -41,7 +41,7 @@ jobs:
           fi
 
   dry-run:
-    runs-on: creo-latest
+    runs-on: creo-small
     needs: ci
     if: github.event_name == 'pull_request'
     permissions:
