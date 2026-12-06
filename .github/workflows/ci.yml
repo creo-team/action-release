@@ -1,3 +1,9 @@
+# Runners: GitHub-hosted on purpose. This repository is public, so anyone can
+# open a pull request that runs here, and the org's self-hosted runners don't
+# serve public repositories (their group excludes them). Hosted minutes are
+# free for public repositories, so none of the billing risk behind the
+# self-hosted rule applies (docs/ai/ci-runners.md: a public repo stays hosted).
+
 name: CI
 run-name: CI · ${{ github.head_ref || github.ref_name }}
 
@@ -7,9 +13,12 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   ci:
-    runs-on: creo-small
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -41,7 +50,7 @@ jobs:
           fi
 
   dry-run:
-    runs-on: creo-small
+    runs-on: ubuntu-24.04
     needs: ci
     if: github.event_name == 'pull_request'
     permissions:

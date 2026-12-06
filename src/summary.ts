@@ -16,11 +16,6 @@ interface SummaryOptions {
 	uploadedAssets?: string[]
 }
 
-export async function writeStepSummary(variables: TemplateVariables, options: SummaryOptions): Promise<void> {
-	const markdown = buildSummaryMarkdown(variables, options)
-	await core.summary.addRaw(markdown).write()
-}
-
 export function buildSummaryMarkdown(variables: TemplateVariables, options: SummaryOptions): string {
 	const lines: string[] = []
 
@@ -90,7 +85,9 @@ export function buildSummaryMarkdown(variables: TemplateVariables, options: Summ
 		lines.push('')
 		lines.push('### Publish to GitHub Marketplace')
 		lines.push('')
-		lines.push(`[Edit this release](${editUrl}) → check **Publish this Action to the GitHub Marketplace** → select categories → Update release.`)
+		lines.push(
+			`[Edit this release](${editUrl}) → check **Publish this Action to the GitHub Marketplace** → select categories → Update release.`,
+		)
 		lines.push('')
 		lines.push(
 			'> Org owner must [accept the Marketplace Developer Agreement](https://docs.github.com/en/apps/github-marketplace/listing-an-app-on-github-marketplace/submitting-your-listing-for-publication) first.',
@@ -99,4 +96,9 @@ export function buildSummaryMarkdown(variables: TemplateVariables, options: Summ
 	}
 
 	return lines.join('\n')
+}
+
+export async function writeStepSummary(variables: TemplateVariables, options: SummaryOptions): Promise<void> {
+	const markdown = buildSummaryMarkdown(variables, options)
+	await core.summary.addRaw(markdown).write()
 }

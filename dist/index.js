@@ -63377,6 +63377,14 @@ const path = __importStar(__nccwpck_require__(6928));
 exports.ACTION_REPO = 'creo-team/action-release';
 exports.ACTION_REPO_URL = 'https://github.com/creo-team/action-release';
 exports.ACTION_RELEASES_URL = 'https://github.com/creo-team/action-release/releases/tag';
+function buildActionFooter() {
+    const version = getActionVersion();
+    const repoLink = `[${exports.ACTION_REPO}](${exports.ACTION_REPO_URL})`;
+    const versionLink = `[${version}](${exports.ACTION_RELEASES_URL}/${version})`;
+    return `---
+
+Created by ${repoLink}@${versionLink}`;
+}
 function getActionVersion() {
     try {
         const pkgPath = path.join(__dirname, '..', 'package.json');
@@ -63386,14 +63394,6 @@ function getActionVersion() {
     catch {
         return 'unknown';
     }
-}
-function buildActionFooter() {
-    const version = getActionVersion();
-    const repoLink = `[${exports.ACTION_REPO}](${exports.ACTION_REPO_URL})`;
-    const versionLink = `[${version}](${exports.ACTION_RELEASES_URL}/${version})`;
-    return `---
-
-Created by ${repoLink}@${versionLink}`;
 }
 
 
@@ -65052,6 +65052,24 @@ async function createRelease(octokit, options) {
     }
     return createNewRelease(octokit, options);
 }
+async function findExistingRelease(octokit, owner, repo, tag) {
+    try {
+        const { data } = await octokit.rest.repos.getReleaseByTag({
+            owner,
+            repo,
+            tag,
+        });
+        return {
+            id: data.id,
+            tag: data.tag_name,
+            uploadUrl: data.upload_url,
+            url: data.html_url,
+        };
+    }
+    catch {
+        return null;
+    }
+}
 async function createNewRelease(octokit, options) {
     core.info(`Creating release ${options.tag}`);
     const { data } = await octokit.rest.repos.createRelease({
@@ -65074,24 +65092,6 @@ async function createNewRelease(octokit, options) {
         uploadUrl: data.upload_url,
         url: data.html_url,
     };
-}
-async function findExistingRelease(octokit, owner, repo, tag) {
-    try {
-        const { data } = await octokit.rest.repos.getReleaseByTag({
-            owner,
-            repo,
-            tag,
-        });
-        return {
-            id: data.id,
-            tag: data.tag_name,
-            uploadUrl: data.upload_url,
-            url: data.html_url,
-        };
-    }
-    catch {
-        return null;
-    }
 }
 async function handleExisting(octokit, options, existing) {
     switch (options.ifExists) {
@@ -65242,13 +65242,9 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.writeStepSummary = writeStepSummary;
 exports.buildSummaryMarkdown = buildSummaryMarkdown;
+exports.writeStepSummary = writeStepSummary;
 const core = __importStar(__nccwpck_require__(7484));
-async function writeStepSummary(variables, options) {
-    const markdown = buildSummaryMarkdown(variables, options);
-    await core.summary.addRaw(markdown).write();
-}
 function buildSummaryMarkdown(variables, options) {
     const lines = [];
     const title = options.codename ? `${variables.version} "${options.codename}"` : variables.version;
@@ -65317,6 +65313,10 @@ function buildSummaryMarkdown(variables, options) {
         lines.push('');
     }
     return lines.join('\n');
+}
+async function writeStepSummary(variables, options) {
+    const markdown = buildSummaryMarkdown(variables, options);
+    await core.summary.addRaw(markdown).write();
 }
 
 

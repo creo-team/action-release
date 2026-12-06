@@ -36,6 +36,30 @@ export async function createRelease(octokit: Octokit, options: CreateReleaseOpti
 	return createNewRelease(octokit, options)
 }
 
+export async function findExistingRelease(
+	octokit: Octokit,
+	owner: string,
+	repo: string,
+	tag: string,
+): Promise<ExistingRelease | null> {
+	try {
+		const { data } = await octokit.rest.repos.getReleaseByTag({
+			owner,
+			repo,
+			tag,
+		})
+
+		return {
+			id: data.id,
+			tag: data.tag_name,
+			uploadUrl: data.upload_url,
+			url: data.html_url,
+		}
+	} catch {
+		return null
+	}
+}
+
 async function createNewRelease(octokit: Octokit, options: CreateReleaseOptions): Promise<ReleaseResult> {
 	core.info(`Creating release ${options.tag}`)
 
@@ -59,30 +83,6 @@ async function createNewRelease(octokit: Octokit, options: CreateReleaseOptions)
 		tag: data.tag_name,
 		uploadUrl: data.upload_url,
 		url: data.html_url,
-	}
-}
-
-export async function findExistingRelease(
-	octokit: Octokit,
-	owner: string,
-	repo: string,
-	tag: string,
-): Promise<ExistingRelease | null> {
-	try {
-		const { data } = await octokit.rest.repos.getReleaseByTag({
-			owner,
-			repo,
-			tag,
-		})
-
-		return {
-			id: data.id,
-			tag: data.tag_name,
-			uploadUrl: data.upload_url,
-			url: data.html_url,
-		}
-	} catch {
-		return null
 	}
 }
 
