@@ -14,6 +14,8 @@ describe('buildActionFooter', () => {
 
 	it('includes version link to releases', () => {
 		const footer = buildActionFooter()
-		expect(footer).toMatch(/@\[\d+\.\d+\.\d+\]\(https:\/\/github\.com\/creo-team\/action-release\/releases\/tag\/[\d.]+\)/)
+		expect(footer).toMatch(
+			/@\[\d+\.\d+\.\d+\]\(https:\/\/github\.com\/creo-team\/action-release\/releases\/tag\/[\d.]+\)/,
+		)
 	})
 })

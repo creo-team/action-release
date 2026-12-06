@@ -12,6 +12,6 @@ interface SummaryOptions {
     tags: string[];
     uploadedAssets?: string[];
 }
-export declare function writeStepSummary(variables: TemplateVariables, options: SummaryOptions): Promise<void>;
 export declare function buildSummaryMarkdown(variables: TemplateVariables, options: SummaryOptions): string;
+export declare function writeStepSummary(variables: TemplateVariables, options: SummaryOptions): Promise<void>;
 export {};
