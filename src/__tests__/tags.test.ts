@@ -89,6 +89,12 @@ describe('getTagsForStrategy', () => {
 		expect(getTagsForStrategy(pre, 'v', 'full')).toEqual(['v1.0.0-rc.1'])
 	})
 
+	it('never moves floating tags for a prerelease', () => {
+		const pre: SemVer = { major: 1, minor: 3, patch: 0, prerelease: 'beta.2' }
+		expect(getTagsForStrategy(pre, 'v', 'all')).toEqual(['v1.3.0-beta.2'])
+		expect(getTagsForStrategy(pre, 'v', 'full-and-minor')).toEqual(['v1.3.0-beta.2'])
+	})
+
 	it('applies suffix to all tags', () => {
 		expect(getTagsForStrategy(version, '', 'all', '-app')).toEqual(['1.2.3-app', '1.2-app', '1-app'])
 	})

@@ -98,7 +98,7 @@ Publish all three tag levels so consumers can pin to a major or minor:
     floating-tags: true
 ```
 
-`floating-tags: true` overrides `tag-strategy`. Equivalent to `tag-strategy: all` but cleaner to read.
+`floating-tags: true` overrides `tag-strategy`. Equivalent to `tag-strategy: all` but cleaner to read. A prerelease (`channel: beta`, `alpha`, `rc`) publishes only its full tag and never moves the floating ones.
 
 ### Tag strategy: v1, v1.0, v1.0.9 (for actions/libraries)
 

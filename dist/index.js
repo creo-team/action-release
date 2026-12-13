@@ -65351,6 +65351,9 @@ function formatTag(version, prefix, suffix = '') {
 }
 function getTagsForStrategy(version, prefix, strategy, suffix = '') {
     const fullTag = formatTag(version, prefix, suffix);
+    // Floating tags (v1, v1.3) are what consumers pin; a prerelease must never move them.
+    if (version.prerelease)
+        return [fullTag];
     switch (strategy) {
         case 'all':
             return [fullTag, formatMinorTag(version, prefix, suffix), formatMajorTag(version, prefix, suffix)];
