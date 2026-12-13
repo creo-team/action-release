@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: creo-small
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -223,7 +223,7 @@ on:
 jobs:
   release:
     if: github.event.pull_request.merged
-    runs-on: creo-small
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -258,7 +258,7 @@ jobs:
     name-template: '{{version}} "{{codename}}"'
 ```
 
-Produces release names like `1.2.0 "Swift Falcon"`. Names are guaranteed unique within the repository.
+Produces release names like `1.2.0 "Swift Falcon"`. Names are not guaranteed unique: a codename is only redrawn when it exactly matches an existing release name.
 
 **Available themes:**
 
@@ -281,12 +281,18 @@ Produces release names like `1.2.0 "Swift Falcon"`. Names are guaranteed unique 
     dry-run: true
     changelog: true
 
-- run: |
-    echo "Would create tag: ${{ steps.preview.outputs.tag }}"
-    echo "Version: ${{ steps.preview.outputs.version }}"
+- env:
+    TAG: ${{ steps.preview.outputs.tag }}
+    VERSION: ${{ steps.preview.outputs.version }}
+    CHANGELOG: ${{ steps.preview.outputs.changelog }}
+  run: |
+    echo "Would create tag: $TAG"
+    echo "Version: $VERSION"
     echo "Changelog:"
-    echo "${{ steps.preview.outputs.changelog }}"
+    echo "$CHANGELOG"
 ```
+
+Pass outputs through `env:` as above. The changelog is built from commit subjects, which anyone opening a pull request writes, so `${{ … }}` inside `run:` would execute them as shell.
 
 **Pro tip:** Run this on every PR. The action writes a rich Summary — open the run and check the Summary tab.
 
@@ -316,11 +322,15 @@ If the tag already exists, the action succeeds without creating a duplicate. Set
 - uses: creo-team/action-release@v1
   id: release
 
-- run: echo "Released ${{ steps.release.outputs.tag }}"
+- env:
+    TAG: ${{ steps.release.outputs.tag }}
+  run: echo "Released $TAG"
 
 - name: Deploy
   if: steps.release.outputs.created == 'true'
-  run: ./deploy.sh ${{ steps.release.outputs.version }}
+  env:
+    VERSION: ${{ steps.release.outputs.version }}
+  run: ./deploy.sh "$VERSION"
 ```
 
 ---
@@ -492,7 +502,7 @@ permissions:
 jobs:
   release:
     if: github.event_name == 'push'
-    runs-on: creo-small
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -504,7 +514,7 @@ jobs:
   # Preview on PRs — no tags or releases created
   preview:
     if: github.event_name == 'pull_request'
-    runs-on: creo-small
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -552,7 +562,7 @@ permissions:
 
 ### "No previous tag found"
 
-The action uses `initial-version` (default `0.1.0`) when there are no existing tags. Make sure `fetch-depth: 0` is set on `actions/checkout` so the action can see the full tag history.
+The action uses `initial-version` (default `0.1.0`) when there are no existing tags. The action reads tags through the GitHub API, so checkout depth does not affect this; check that `tag-prefix` and `tag-suffix` match your existing tags.
 
 ### "Tag already exists"
 
@@ -585,7 +595,7 @@ Set `if-exists` to control behavior:
 | `version` | — | Explicit version. Overrides auto-detection. |
 | `version-source` | `auto` | `auto`, `package-json`, `file` (version overrides) |
 | `default-bump` | `patch` | Fallback when no keywords match |
-| `tag-prefix` | `v` | Tag prefix. Empty for none. |
+| `tag-prefix` | `''` | Tag prefix, e.g. `v`. Empty for none. |
 | `tag-strategy` | `full` | `full`, `all`, `full-and-minor` |
 | `floating-tags` | `false` | Publish major, minor, and patch tags. Overrides `tag-strategy`. |
 | `channel` | `stable` | `stable`, `alpha`, `beta`, `rc`, or custom |
