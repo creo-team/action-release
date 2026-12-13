@@ -63990,6 +63990,109 @@ function pickRandom(list) {
 
 /***/ }),
 
+/***/ 5477:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.getCommitData = getCommitData;
+exports.getNextChannelNumber = getNextChannelNumber;
+const core = __importStar(__nccwpck_require__(7484));
+const previous_release_1 = __nccwpck_require__(3134);
+const COMPARE_PER_PAGE = 100;
+/**
+ * Reads every commit between the previous tag and head. A failed compare fails the run: guessing an empty
+ * range would ship a default-bump release with an empty changelog. Only the optional diff degrades.
+ */
+async function getCommitData(octokit, owner, repo, headSha, previousTag, includeDiff) {
+    if (!previousTag) {
+        return { diff: null, hashes: [], messages: [] };
+    }
+    const basehead = `${previousTag}...${headSha}`;
+    const commits = await listCompareCommits(octokit, owner, repo, basehead);
+    const messages = commits.map((c) => c.commit.message).filter((m) => typeof m === 'string');
+    const hashes = commits.map((c) => c.sha).filter((s) => typeof s === 'string');
+    const diff = includeDiff ? await getCompareDiff(octokit, owner, repo, basehead) : null;
+    return { diff, hashes, messages };
+}
+/** The next prerelease number for this version and channel. A failed tag read throws rather than reusing `.1`. */
+async function getNextChannelNumber(octokit, owner, repo, version, channel, prefix) {
+    const pattern = `${prefix}${version.major}.${version.minor}.${version.patch}-${channel}.`;
+    const tags = await (0, previous_release_1.listTags)(octokit, owner, repo);
+    const numbers = tags
+        .filter((name) => name.startsWith(pattern))
+        .map((name) => parseInt(name.substring(pattern.length), 10))
+        .filter((num) => !isNaN(num));
+    return Math.max(0, ...numbers) + 1;
+}
+async function getCompareDiff(octokit, owner, repo, basehead) {
+    try {
+        const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
+            basehead,
+            mediaType: { format: 'diff' },
+            owner,
+            repo,
+        });
+        return data;
+    }
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        core.warning(`Could not read the diff for ${basehead}; continuing without it: ${message}`);
+        return null;
+    }
+}
+async function listCompareCommits(octokit, owner, repo, basehead) {
+    const commits = [];
+    for (let page = 1;; page++) {
+        const { data } = await octokit.rest.repos
+            .compareCommitsWithBasehead({ basehead, owner, page, per_page: COMPARE_PER_PAGE, repo })
+            .catch((error) => {
+            const message = error instanceof Error ? error.message : String(error);
+            throw new Error(`Could not compare ${basehead}: ${message}`);
+        });
+        commits.push(...data.commits);
+        if (data.commits.length === 0 || commits.length >= data.total_commits)
+            return commits;
+    }
+}
+
+
+/***/ }),
+
 /***/ 9407:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
@@ -64035,6 +64138,7 @@ const fs = __importStar(__nccwpck_require__(9896));
 const inputs_1 = __nccwpck_require__(8422);
 const version_1 = __nccwpck_require__(311);
 const bump_1 = __nccwpck_require__(2123);
+const commits_1 = __nccwpck_require__(5477);
 const tags_1 = __nccwpck_require__(9506);
 const previous_release_1 = __nccwpck_require__(3134);
 const template_1 = __nccwpck_require__(5237);
@@ -64074,59 +64178,6 @@ function collectBumpTexts(bumpSource, messages) {
             return messages;
     }
 }
-async function getCommitData(octokit, owner, repo, headSha, previousTag, includeDiff) {
-    if (!previousTag) {
-        return { diff: null, hashes: [], messages: [] };
-    }
-    try {
-        const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
-            basehead: `${previousTag}...${headSha}`,
-            owner,
-            repo,
-        });
-        const messages = data.commits.map((c) => c.commit.message).filter((m) => typeof m === 'string');
-        const hashes = data.commits.map((c) => c.sha).filter((s) => typeof s === 'string');
-        let diff = null;
-        if (includeDiff) {
-            const { data: diffData } = await octokit.rest.repos.compareCommitsWithBasehead({
-                basehead: `${previousTag}...${headSha}`,
-                mediaType: { format: 'diff' },
-                owner,
-                repo,
-            });
-            diff = diffData;
-        }
-        return { diff, hashes, messages };
-    }
-    catch {
-        core.warning(`Could not compare ${previousTag}...${headSha}`);
-        return { diff: null, hashes: [], messages: [] };
-    }
-}
-async function getNextChannelNumber(octokit, owner, repo, version, channel, prefix) {
-    const pattern = `${prefix}${version.major}.${version.minor}.${version.patch}-${channel}.`;
-    try {
-        const { data: tags } = await octokit.rest.repos.listTags({
-            owner,
-            per_page: 100,
-            repo,
-        });
-        let highest = 0;
-        for (const tag of tags) {
-            if (tag.name.startsWith(pattern)) {
-                const numStr = tag.name.substring(pattern.length);
-                const num = parseInt(numStr, 10);
-                if (!isNaN(num) && num > highest) {
-                    highest = num;
-                }
-            }
-        }
-        return highest + 1;
-    }
-    catch {
-        return 1;
-    }
-}
 async function run() {
     const config = (0, inputs_1.parseInputs)();
     const octokit = github.getOctokit(config.token);
@@ -64139,7 +64190,7 @@ async function run() {
         tagSuffix: config.tagSuffix,
     });
     core.info(previousTag ? `Previous tag: ${previousTag}` : 'No previous tag found');
-    const { diff, hashes, messages } = await getCommitData(octokit, owner, repo, sha, previousTag, config.llmContext === 'diff' || config.llmContext === 'both');
+    const { diff, hashes, messages } = await (0, commits_1.getCommitData)(octokit, owner, repo, sha, previousTag, config.llmContext === 'diff' || config.llmContext === 'both');
     let version;
     if (config.version) {
         const parsed = (0, version_1.parseSemVer)(config.version);
@@ -64197,7 +64248,7 @@ async function run() {
             }
         }
     if (config.channel !== types_1.STABLE_CHANNEL) {
-        const channelNumber = await getNextChannelNumber(octokit, owner, repo, version, config.channel, config.tagPrefix);
+        const channelNumber = await (0, commits_1.getNextChannelNumber)(octokit, owner, repo, version, config.channel, config.tagPrefix);
         version = (0, version_1.applyChannel)(version, config.channel, channelNumber);
     }
     const versionStr = (0, version_1.formatSemVer)(version);
@@ -64915,6 +64966,7 @@ async function sendTeams(webhookUrl, message, variables) {
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.findPreviousTag = findPreviousTag;
+exports.listTags = listTags;
 const version_1 = __nccwpck_require__(311);
 const tags_1 = __nccwpck_require__(9506);
 async function findPreviousTag(octokit, owner, repo, strategy, options = {}) {
@@ -64928,6 +64980,22 @@ async function findPreviousTag(octokit, owner, repo, strategy, options = {}) {
         case 'tag-pattern':
             return findTagByPattern(octokit, owner, repo, options.matchPattern ?? '*', options.tagPrefix ?? '', options.tagSuffix ?? '');
     }
+}
+async function listTags(octokit, owner, repo) {
+    const tags = [];
+    const PER_PAGE = 100;
+    for (let page = 1; page <= 10; page++) {
+        const { data } = await octokit.rest.repos.listTags({
+            owner,
+            page,
+            per_page: PER_PAGE,
+            repo,
+        });
+        tags.push(...data.map((t) => t.name));
+        if (data.length < PER_PAGE)
+            break;
+    }
+    return tags;
 }
 async function findLatestRelease(octokit, owner, repo) {
     try {
@@ -64972,22 +65040,6 @@ function globToRegex(pattern) {
         .replace(/\*/g, '.*')
         .replace(/\?/g, '.');
     return new RegExp(`^${escaped}$`);
-}
-async function listTags(octokit, owner, repo) {
-    const tags = [];
-    const PER_PAGE = 100;
-    for (let page = 1; page <= 10; page++) {
-        const { data } = await octokit.rest.repos.listTags({
-            owner,
-            page,
-            per_page: PER_PAGE,
-            repo,
-        });
-        tags.push(...data.map((t) => t.name));
-        if (data.length < PER_PAGE)
-            break;
-    }
-    return tags;
 }
 /** Parses a tag only when it carries this release's prefix and suffix, so another package's tags never compete. */
 function parseOwnTag(tag, prefix, suffix) {

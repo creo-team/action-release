@@ -11,6 +11,7 @@ import {
 	readVersionFromPackageJson,
 } from './version'
 import { detectBumpFromMessages } from './bump'
+import { getCommitData, getNextChannelNumber } from './commits'
 import { buildCompareUrl, getTagsForStrategy, stripPrefix, stripSuffix } from './tags'
 import { findPreviousTag } from './previous-release'
 import { buildTemplateVariables, renderTemplate } from './template'
@@ -52,81 +53,6 @@ function collectBumpTexts(bumpSource: string, messages: string[]): string[] {
 		}
 		default:
 			return messages
-	}
-}
-
-async function getCommitData(
-	octokit: ReturnType<typeof github.getOctokit>,
-	owner: string,
-	repo: string,
-	headSha: string,
-	previousTag: null | string,
-	includeDiff: boolean,
-): Promise<{ diff: null | string; hashes: string[]; messages: string[] }> {
-	if (!previousTag) {
-		return { diff: null, hashes: [], messages: [] }
-	}
-
-	try {
-		const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
-			basehead: `${previousTag}...${headSha}`,
-			owner,
-			repo,
-		})
-
-		const messages = data.commits.map((c) => c.commit.message).filter((m): m is string => typeof m === 'string')
-		const hashes = data.commits.map((c) => c.sha).filter((s): s is string => typeof s === 'string')
-
-		let diff: null | string = null
-		if (includeDiff) {
-			const { data: diffData } = await octokit.rest.repos.compareCommitsWithBasehead({
-				basehead: `${previousTag}...${headSha}`,
-				mediaType: { format: 'diff' },
-				owner,
-				repo,
-			})
-			diff = diffData as unknown as string
-		}
-
-		return { diff, hashes, messages }
-	} catch {
-		core.warning(`Could not compare ${previousTag}...${headSha}`)
-
-		return { diff: null, hashes: [], messages: [] }
-	}
-}
-
-async function getNextChannelNumber(
-	octokit: ReturnType<typeof github.getOctokit>,
-	owner: string,
-	repo: string,
-	version: SemVer,
-	channel: string,
-	prefix: string,
-): Promise<number> {
-	const pattern = `${prefix}${version.major}.${version.minor}.${version.patch}-${channel}.`
-
-	try {
-		const { data: tags } = await octokit.rest.repos.listTags({
-			owner,
-			per_page: 100,
-			repo,
-		})
-
-		let highest = 0
-		for (const tag of tags) {
-			if (tag.name.startsWith(pattern)) {
-				const numStr = tag.name.substring(pattern.length)
-				const num = parseInt(numStr, 10)
-				if (!isNaN(num) && num > highest) {
-					highest = num
-				}
-			}
-		}
-
-		return highest + 1
-	} catch {
-		return 1
 	}
 }
 

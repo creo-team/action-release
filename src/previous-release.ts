@@ -36,6 +36,26 @@ export async function findPreviousTag(
 	}
 }
 
+export async function listTags(octokit: Octokit, owner: string, repo: string): Promise<string[]> {
+	const tags: string[] = []
+	const PER_PAGE = 100
+
+	for (let page = 1; page <= 10; page++) {
+		const { data } = await octokit.rest.repos.listTags({
+			owner,
+			page,
+			per_page: PER_PAGE,
+			repo,
+		})
+
+		tags.push(...data.map((t) => t.name))
+
+		if (data.length < PER_PAGE) break
+	}
+
+	return tags
+}
+
 async function findLatestRelease(octokit: Octokit, owner: string, repo: string): Promise<null | string> {
 	try {
 		const { data } = await octokit.rest.repos.getLatestRelease({
@@ -106,26 +126,6 @@ function globToRegex(pattern: string): RegExp {
 		.replace(/\?/g, '.')
 
 	return new RegExp(`^${escaped}$`)
-}
-
-async function listTags(octokit: Octokit, owner: string, repo: string): Promise<string[]> {
-	const tags: string[] = []
-	const PER_PAGE = 100
-
-	for (let page = 1; page <= 10; page++) {
-		const { data } = await octokit.rest.repos.listTags({
-			owner,
-			page,
-			per_page: PER_PAGE,
-			repo,
-		})
-
-		tags.push(...data.map((t) => t.name))
-
-		if (data.length < PER_PAGE) break
-	}
-
-	return tags
 }
 
 /** Parses a tag only when it carries this release's prefix and suffix, so another package's tags never compete. */
