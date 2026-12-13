@@ -11,7 +11,8 @@ const DEFAULT_BODY_TEMPLATE = "## What's Changed\n\n{{changelog}}\n\n**Full Chan
 
 /**
  * Renders the release name, then the body ending with the action footer. The name comes first and is stored in
- * `variables.release_name`, so a body template can use `{{release_name}}`.
+ * `variables.release_name`, so a body template can use `{{release_name}}`. A body that already placed the footer
+ * through `{{action_release_footer}}` keeps it where it is, once.
  */
 export function buildReleaseText(
 	config: ReleaseTextConfig,
@@ -24,7 +25,10 @@ export function buildReleaseText(
 
 	const body = renderBodySource(config, variables)
 
-	return { body: body ? `${body}\n\n${actionFooter}` : actionFooter, releaseName }
+	if (!body) return { body: actionFooter, releaseName }
+	if (body.includes(actionFooter)) return { body, releaseName }
+
+	return { body: `${body}\n\n${actionFooter}`, releaseName }
 }
 
 function getReleaseName(config: ReleaseTextConfig, variables: TemplateVariables, primaryTag: string): string {

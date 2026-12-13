@@ -65071,13 +65071,18 @@ const template_1 = __nccwpck_require__(5237);
 const DEFAULT_BODY_TEMPLATE = "## What's Changed\n\n{{changelog}}\n\n**Full Changelog**: {{compare_url}}";
 /**
  * Renders the release name, then the body ending with the action footer. The name comes first and is stored in
- * `variables.release_name`, so a body template can use `{{release_name}}`.
+ * `variables.release_name`, so a body template can use `{{release_name}}`. A body that already placed the footer
+ * through `{{action_release_footer}}` keeps it where it is, once.
  */
 function buildReleaseText(config, variables, primaryTag, actionFooter) {
     const releaseName = getReleaseName(config, variables, primaryTag);
     variables.release_name = releaseName;
     const body = renderBodySource(config, variables);
-    return { body: body ? `${body}\n\n${actionFooter}` : actionFooter, releaseName };
+    if (!body)
+        return { body: actionFooter, releaseName };
+    if (body.includes(actionFooter))
+        return { body, releaseName };
+    return { body: `${body}\n\n${actionFooter}`, releaseName };
 }
 function getReleaseName(config, variables, primaryTag) {
     if (config.name)

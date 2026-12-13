@@ -19,6 +19,14 @@ describe('buildReleaseText', () => {
 		expect(text.releaseName).toBe(TAG)
 	})
 
+	it('does not repeat a footer the template already placed', () => {
+		const config = { bodyTemplate: '{{action_release_footer}}\n\nNotes', changelog: false }
+		const variables = buildTemplateVariables({ action_release_footer: FOOTER })
+		const text = buildReleaseText(config, variables, TAG, FOOTER)
+
+		expect(text.body).toBe(`${FOOTER}\n\nNotes`)
+	})
+
 	it('uses only the footer when there is no body source', () => {
 		const text = buildReleaseText({ changelog: false }, buildTemplateVariables({}), TAG, FOOTER)
 		expect(text.body).toBe(FOOTER)
