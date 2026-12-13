@@ -63443,61 +63443,92 @@ const core = __importStar(__nccwpck_require__(7484));
 const glob = __importStar(__nccwpck_require__(7206));
 const fs = __importStar(__nccwpck_require__(9896));
 const path = __importStar(__nccwpck_require__(6928));
+const EXCLUDE_MARK = '!';
+/**
+ * Uploads the matched files to the release. Any failed upload fails the step, so a release is never reported
+ * green without its assets; an existing asset is replaced only as its new file goes up.
+ */
 async function uploadAssets(octokit, options) {
-    const files = await resolveFiles(options.patterns, options.workingDirectory);
+    const files = await resolveFiles(options.patterns, options.workingDirectory, options.failOnUnmatched);
     if (files.length === 0) {
-        if (options.failOnUnmatched) {
-            throw new Error('No files matched the provided patterns');
-        }
         core.info('No files matched — skipping asset upload');
         return [];
     }
+    assertUniqueNames(files);
     core.info(`Uploading ${files.length} asset(s)`);
-    if (options.overwrite) {
-        await deleteExistingAssets(octokit, options, files);
-    }
+    const existing = options.overwrite ? await listExistingAssets(octokit, options) : new Map();
     const uploaded = [];
+    const failed = [];
     for (const filePath of files) {
         const name = path.basename(filePath);
         try {
-            await uploadSingleAsset(octokit, options, filePath, name);
+            await replaceAsset(octokit, options, filePath, name, existing.get(name));
             uploaded.push(name);
             core.info(`  Uploaded: ${name}`);
         }
         catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            core.warning(`  Failed to upload ${name}: ${message}`);
+            core.error(`  Failed to upload ${name}: ${message}`);
+            failed.push(name);
         }
+    }
+    if (failed.length > 0) {
+        throw new Error(`Failed to upload ${failed.length} asset(s): ${failed.join(', ')}`);
     }
     return uploaded;
 }
-async function deleteExistingAssets(octokit, options, newFiles) {
-    const newNames = new Set(newFiles.map((f) => path.basename(f)));
-    const { data: existingAssets } = await octokit.rest.repos.listReleaseAssets({
+function assertUniqueNames(files) {
+    const seen = new Set();
+    for (const file of files) {
+        const name = path.basename(file);
+        if (seen.has(name)) {
+            throw new Error(`Two matched files share the asset name "${name}"; release assets need unique names`);
+        }
+        seen.add(name);
+    }
+}
+async function listExistingAssets(octokit, options) {
+    const assets = await octokit.paginate(octokit.rest.repos.listReleaseAssets, {
         owner: options.owner,
+        per_page: 100,
         release_id: options.releaseId,
         repo: options.repo,
     });
-    for (const asset of existingAssets) {
-        if (newNames.has(asset.name)) {
-            await octokit.rest.repos.deleteReleaseAsset({
-                asset_id: asset.id,
-                owner: options.owner,
-                repo: options.repo,
-            });
-            core.info(`  Deleted existing asset: ${asset.name}`);
-        }
-    }
+    return new Map(assets.map((asset) => [asset.name, asset.id]));
 }
-async function resolveFiles(patterns, workingDirectory) {
+async function replaceAsset(octokit, options, filePath, name, existingId) {
+    if (existingId !== undefined) {
+        await octokit.rest.repos.deleteReleaseAsset({
+            asset_id: existingId,
+            owner: options.owner,
+            repo: options.repo,
+        });
+        core.info(`  Deleted existing asset: ${name}`);
+    }
+    await uploadSingleAsset(octokit, options, filePath, name);
+}
+/**
+ * Globs each include line on its own (with every `!` exclude applied) so `fail-on-unmatched-files` can name the
+ * line that matched nothing, as its input description promises.
+ */
+async function resolveFiles(patterns, workingDirectory, failOnUnmatched) {
     const lines = patterns
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean);
-    const absolutePatterns = lines.map((p) => (path.isAbsolute(p) ? p : path.join(workingDirectory, p)));
-    const globber = await glob.create(absolutePatterns.join('\n'));
-    const files = await globber.glob();
-    return files.filter((f) => fs.statSync(f).isFile());
+    const resolve = (p) => (path.isAbsolute(p) ? p : path.join(workingDirectory, p));
+    const excludes = lines.filter((l) => l.startsWith(EXCLUDE_MARK)).map((l) => `${EXCLUDE_MARK}${resolve(l.slice(1))}`);
+    const includes = lines.filter((l) => !l.startsWith(EXCLUDE_MARK));
+    const files = new Set();
+    for (const line of includes) {
+        const globber = await glob.create([resolve(line), ...excludes].join('\n'));
+        const matched = (await globber.glob()).filter((f) => fs.statSync(f).isFile());
+        if (matched.length === 0 && failOnUnmatched) {
+            throw new Error(`No files matched the pattern: ${line}`);
+        }
+        matched.forEach((f) => files.add(f));
+    }
+    return [...files];
 }
 async function uploadSingleAsset(octokit, options, filePath, name) {
     const data = fs.readFileSync(filePath);
