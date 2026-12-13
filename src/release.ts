@@ -43,18 +43,7 @@ export async function findExistingRelease(
 	tag: string,
 ): Promise<ExistingRelease | null> {
 	try {
-		const { data } = await octokit.rest.repos.getReleaseByTag({
-			owner,
-			repo,
-			tag,
-		})
-
-		return {
-			id: data.id,
-			tag: data.tag_name,
-			uploadUrl: data.upload_url,
-			url: data.html_url,
-		}
+		return await findReleaseInList(octokit, owner, repo, tag)
 	} catch {
 		return null
 	}
@@ -84,6 +73,25 @@ async function createNewRelease(octokit: Octokit, options: CreateReleaseOptions)
 		uploadUrl: data.upload_url,
 		url: data.html_url,
 	}
+}
+
+/** Lists releases rather than calling getReleaseByTag, which returns published releases only and never a draft. */
+async function findReleaseInList(
+	octokit: Octokit,
+	owner: string,
+	repo: string,
+	tag: string,
+): Promise<ExistingRelease | null> {
+	const pages = octokit.paginate.iterator(octokit.rest.repos.listReleases, { owner, per_page: 100, repo })
+
+	for await (const { data } of pages) {
+		const release = data.find((r) => r.tag_name === tag)
+		if (release) {
+			return { id: release.id, tag: release.tag_name, uploadUrl: release.upload_url, url: release.html_url }
+		}
+	}
+
+	return null
 }
 
 async function handleExisting(
