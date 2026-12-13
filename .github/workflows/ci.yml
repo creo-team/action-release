@@ -12,6 +12,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -64,3 +65,40 @@ jobs:
         with:
           dry-run: 'true'
           changelog: 'true'
+
+  # Releases from main only once typecheck, lint, tests and the committed-dist
+  # check have passed, since this job moves the v1 and v1.x tags consumers pin.
+  release:
+    runs-on: ubuntu-24.04
+    needs: ci
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+
+      - name: Release
+        uses: ./
+        with:
+          version-source: auto
+          tag-prefix: v
+          floating-tags: true
+          changelog: 'true'
+          if-exists: skip
+          publish-to-marketplace: true
+          body-template: |
+            ## What's Changed
+
+            {{changelog}}
+
+            **Full Changelog**: {{compare_url}}
