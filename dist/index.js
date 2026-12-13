@@ -64134,7 +64134,6 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 const core = __importStar(__nccwpck_require__(7484));
 const github = __importStar(__nccwpck_require__(3228));
-const fs = __importStar(__nccwpck_require__(9896));
 const inputs_1 = __nccwpck_require__(8422);
 const version_1 = __nccwpck_require__(311);
 const bump_1 = __nccwpck_require__(2123);
@@ -64148,6 +64147,7 @@ const codename_1 = __nccwpck_require__(9133);
 const llm_1 = __nccwpck_require__(1908);
 const action_footer_1 = __nccwpck_require__(7375);
 const release_1 = __nccwpck_require__(4202);
+const release_text_1 = __nccwpck_require__(6824);
 const assets_1 = __nccwpck_require__(5462);
 const notifications_1 = __nccwpck_require__(3759);
 const summary_1 = __nccwpck_require__(8855);
@@ -64307,33 +64307,7 @@ async function run() {
         tag: primaryTag,
         version: versionStr,
     });
-    const DEFAULT_BODY_TEMPLATE = "## What's Changed\n\n{{changelog}}\n\n**Full Changelog**: {{compare_url}}";
-    let body = '';
-    if (config.bodyTemplate) {
-        body = (0, template_1.renderTemplate)(config.bodyTemplate, templateVars);
-    }
-    else if (config.bodyPath) {
-        body = fs.readFileSync(config.bodyPath, 'utf-8');
-        body = (0, template_1.renderTemplate)(body, templateVars);
-    }
-    else if (config.body) {
-        body = (0, template_1.renderTemplate)(config.body, templateVars);
-    }
-    else if (config.changelog) {
-        body = (0, template_1.renderTemplate)(DEFAULT_BODY_TEMPLATE, templateVars);
-    }
-    body = body ? `${body}\n\n${actionFooter}` : actionFooter;
-    let releaseName;
-    if (config.name) {
-        releaseName = (0, template_1.renderTemplate)(config.name, templateVars);
-    }
-    else if (config.nameTemplate) {
-        releaseName = (0, template_1.renderTemplate)(config.nameTemplate, templateVars);
-    }
-    else {
-        releaseName = primaryTag;
-    }
-    templateVars.release_name = releaseName;
+    const { body, releaseName } = (0, release_text_1.buildReleaseText)(config, templateVars, primaryTag, actionFooter);
     if (config.dryRun) {
         core.info('Dry run — no tags or releases will be created');
         setOutputs(primaryTag, versionStr, version, tags, previousTag, compareUrl, codename, releaseName, changelogMd, llmSummary, body, true, false);
@@ -65047,6 +65021,81 @@ function parseOwnTag(tag, prefix, suffix) {
         return null;
     const parsed = (0, version_1.parseSemVer)((0, tags_1.stripSuffix)((0, tags_1.stripPrefix)(tag, prefix), suffix));
     return parsed ? { parsed, tag } : null;
+}
+
+
+/***/ }),
+
+/***/ 6824:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.buildReleaseText = buildReleaseText;
+const fs = __importStar(__nccwpck_require__(9896));
+const template_1 = __nccwpck_require__(5237);
+const DEFAULT_BODY_TEMPLATE = "## What's Changed\n\n{{changelog}}\n\n**Full Changelog**: {{compare_url}}";
+/**
+ * Renders the release name, then the body ending with the action footer. The name comes first and is stored in
+ * `variables.release_name`, so a body template can use `{{release_name}}`.
+ */
+function buildReleaseText(config, variables, primaryTag, actionFooter) {
+    const releaseName = getReleaseName(config, variables, primaryTag);
+    variables.release_name = releaseName;
+    const body = renderBodySource(config, variables);
+    return { body: body ? `${body}\n\n${actionFooter}` : actionFooter, releaseName };
+}
+function getReleaseName(config, variables, primaryTag) {
+    if (config.name)
+        return (0, template_1.renderTemplate)(config.name, variables);
+    if (config.nameTemplate)
+        return (0, template_1.renderTemplate)(config.nameTemplate, variables);
+    return primaryTag;
+}
+function renderBodySource(config, variables) {
+    if (config.bodyTemplate)
+        return (0, template_1.renderTemplate)(config.bodyTemplate, variables);
+    if (config.bodyPath)
+        return (0, template_1.renderTemplate)(fs.readFileSync(config.bodyPath, 'utf-8'), variables);
+    if (config.body)
+        return (0, template_1.renderTemplate)(config.body, variables);
+    if (config.changelog)
+        return (0, template_1.renderTemplate)(DEFAULT_BODY_TEMPLATE, variables);
+    return '';
 }
 
 

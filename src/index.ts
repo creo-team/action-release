@@ -1,6 +1,5 @@
 import * as core from '@actions/core'
 import * as github from '@actions/github'
-import * as fs from 'fs'
 import { parseInputs } from './inputs'
 import {
 	applyChannel,
@@ -14,13 +13,14 @@ import { detectBumpFromMessages } from './bump'
 import { getCommitData, getNextChannelNumber } from './commits'
 import { buildCompareUrl, getTagsForStrategy, stripPrefix, stripSuffix } from './tags'
 import { findPreviousTag } from './previous-release'
-import { buildTemplateVariables, renderTemplate } from './template'
+import { buildTemplateVariables } from './template'
 import { formatRawChanges, generateChangelog } from './changelog'
 import { updateChangelogFile } from './changelog-file'
 import { generateCodename, getExistingReleaseNames } from './codename'
 import { generateLlmReleaseNotes } from './llm'
 import { buildActionFooter } from './action-footer'
 import { createOrUpdateTag, createRelease, findExistingRelease } from './release'
+import { buildReleaseText } from './release-text'
 import { uploadAssets } from './assets'
 import { sendNotifications } from './notifications'
 import { writeStepSummary } from './summary'
@@ -221,32 +221,7 @@ async function run(): Promise<void> {
 		version: versionStr,
 	})
 
-	const DEFAULT_BODY_TEMPLATE = "## What's Changed\n\n{{changelog}}\n\n**Full Changelog**: {{compare_url}}"
-
-	let body = ''
-	if (config.bodyTemplate) {
-		body = renderTemplate(config.bodyTemplate, templateVars)
-	} else if (config.bodyPath) {
-		body = fs.readFileSync(config.bodyPath, 'utf-8')
-		body = renderTemplate(body, templateVars)
-	} else if (config.body) {
-		body = renderTemplate(config.body, templateVars)
-	} else if (config.changelog) {
-		body = renderTemplate(DEFAULT_BODY_TEMPLATE, templateVars)
-	}
-
-	body = body ? `${body}\n\n${actionFooter}` : actionFooter
-
-	let releaseName: string
-	if (config.name) {
-		releaseName = renderTemplate(config.name, templateVars)
-	} else if (config.nameTemplate) {
-		releaseName = renderTemplate(config.nameTemplate, templateVars)
-	} else {
-		releaseName = primaryTag
-	}
-
-	templateVars.release_name = releaseName
+	const { body, releaseName } = buildReleaseText(config, templateVars, primaryTag, actionFooter)
 
 	if (config.dryRun) {
 		core.info('Dry run — no tags or releases will be created')
