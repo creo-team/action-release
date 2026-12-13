@@ -11,7 +11,7 @@ import {
 	readVersionFromPackageJson,
 } from './version'
 import { detectBumpFromMessages } from './bump'
-import { buildCompareUrl, getTagsForStrategy, stripSuffix } from './tags'
+import { buildCompareUrl, getTagsForStrategy, stripPrefix, stripSuffix } from './tags'
 import { findPreviousTag } from './previous-release'
 import { buildTemplateVariables, renderTemplate } from './template'
 import { formatRawChanges, generateChangelog } from './changelog'
@@ -169,7 +169,7 @@ async function run(): Promise<void> {
 					version = parsed
 					core.info(`No previous tag — using initial version ${config.initialVersion}`)
 				} else {
-					const stripped = stripSuffix(previousTag.replace(config.tagPrefix, ''), config.tagSuffix)
+					const stripped = stripSuffix(stripPrefix(previousTag, config.tagPrefix), config.tagSuffix)
 					const previousVersion = parseSemVer(stripped)
 					if (!previousVersion) {
 						throw new Error(`Cannot parse previous tag "${previousTag}" as semver`)

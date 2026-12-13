@@ -64158,7 +64158,7 @@ async function run() {
                     core.info(`No previous tag — using initial version ${config.initialVersion}`);
                 }
                 else {
-                    const stripped = (0, tags_1.stripSuffix)(previousTag.replace(config.tagPrefix, ''), config.tagSuffix);
+                    const stripped = (0, tags_1.stripSuffix)((0, tags_1.stripPrefix)(previousTag, config.tagPrefix), config.tagSuffix);
                     const previousVersion = (0, version_1.parseSemVer)(stripped);
                     if (!previousVersion) {
                         throw new Error(`Cannot parse previous tag "${previousTag}" as semver`);
@@ -64916,6 +64916,7 @@ async function sendTeams(webhookUrl, message, variables) {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.findPreviousTag = findPreviousTag;
 const version_1 = __nccwpck_require__(311);
+const tags_1 = __nccwpck_require__(9506);
 async function findPreviousTag(octokit, owner, repo, strategy, options = {}) {
     switch (strategy) {
         case 'latest-release':
@@ -64925,7 +64926,7 @@ async function findPreviousTag(octokit, owner, repo, strategy, options = {}) {
         case 'specific-tag':
             return options.specificTag ?? null;
         case 'tag-pattern':
-            return findTagByPattern(octokit, owner, repo, options.matchPattern ?? '*');
+            return findTagByPattern(octokit, owner, repo, options.matchPattern ?? '*', options.tagPrefix ?? '', options.tagSuffix ?? '');
     }
 }
 async function findLatestRelease(octokit, owner, repo) {
@@ -64943,31 +64944,21 @@ async function findLatestRelease(octokit, owner, repo) {
 async function findLatestSemVerTag(octokit, owner, repo, prefix, suffix) {
     const tags = await listTags(octokit, owner, repo);
     const semverTags = tags
-        .map((tag) => {
-        let versionStr = prefix ? tag.replace(prefix, '') : tag;
-        if (suffix && versionStr.endsWith(suffix)) {
-            versionStr = versionStr.slice(0, -suffix.length);
-        }
-        const parsed = (0, version_1.parseSemVer)(versionStr);
-        return parsed ? { parsed, tag } : null;
-    })
+        .map((tag) => parseOwnTag(tag, prefix ?? '', suffix ?? ''))
         .filter((item) => item !== null && !item.parsed.prerelease);
     if (semverTags.length === 0)
         return null;
     semverTags.sort((a, b) => (0, version_1.compareSemVer)(b.parsed, a.parsed));
     return semverTags[0].tag;
 }
-async function findTagByPattern(octokit, owner, repo, pattern) {
+async function findTagByPattern(octokit, owner, repo, pattern, prefix, suffix) {
     const tags = await listTags(octokit, owner, repo);
     const regex = globToRegex(pattern);
     const matching = tags.filter((tag) => regex.test(tag));
     if (matching.length === 0)
         return null;
     const semverMatches = matching
-        .map((tag) => {
-        const parsed = (0, version_1.parseSemVer)(tag.replace(/^v/, ''));
-        return parsed ? { parsed, tag } : null;
-    })
+        .map((tag) => parseOwnTag(tag, prefix, suffix))
         .filter((item) => item !== null);
     if (semverMatches.length > 0) {
         semverMatches.sort((a, b) => (0, version_1.compareSemVer)(b.parsed, a.parsed));
@@ -64997,6 +64988,13 @@ async function listTags(octokit, owner, repo) {
             break;
     }
     return tags;
+}
+/** Parses a tag only when it carries this release's prefix and suffix, so another package's tags never compete. */
+function parseOwnTag(tag, prefix, suffix) {
+    if (!tag.startsWith(prefix) || !tag.endsWith(suffix))
+        return null;
+    const parsed = (0, version_1.parseSemVer)((0, tags_1.stripSuffix)((0, tags_1.stripPrefix)(tag, prefix), suffix));
+    return parsed ? { parsed, tag } : null;
 }
 
 
