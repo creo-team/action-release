@@ -63443,61 +63443,92 @@ const core = __importStar(__nccwpck_require__(7484));
 const glob = __importStar(__nccwpck_require__(7206));
 const fs = __importStar(__nccwpck_require__(9896));
 const path = __importStar(__nccwpck_require__(6928));
+const EXCLUDE_MARK = '!';
+/**
+ * Uploads the matched files to the release. Any failed upload fails the step, so a release is never reported
+ * green without its assets; an existing asset is replaced only as its new file goes up.
+ */
 async function uploadAssets(octokit, options) {
-    const files = await resolveFiles(options.patterns, options.workingDirectory);
+    const files = await resolveFiles(options.patterns, options.workingDirectory, options.failOnUnmatched);
     if (files.length === 0) {
-        if (options.failOnUnmatched) {
-            throw new Error('No files matched the provided patterns');
-        }
         core.info('No files matched — skipping asset upload');
         return [];
     }
+    assertUniqueNames(files);
     core.info(`Uploading ${files.length} asset(s)`);
-    if (options.overwrite) {
-        await deleteExistingAssets(octokit, options, files);
-    }
+    const existing = options.overwrite ? await listExistingAssets(octokit, options) : new Map();
     const uploaded = [];
+    const failed = [];
     for (const filePath of files) {
         const name = path.basename(filePath);
         try {
-            await uploadSingleAsset(octokit, options, filePath, name);
+            await replaceAsset(octokit, options, filePath, name, existing.get(name));
             uploaded.push(name);
             core.info(`  Uploaded: ${name}`);
         }
         catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            core.warning(`  Failed to upload ${name}: ${message}`);
+            core.error(`  Failed to upload ${name}: ${message}`);
+            failed.push(name);
         }
+    }
+    if (failed.length > 0) {
+        throw new Error(`Failed to upload ${failed.length} asset(s): ${failed.join(', ')}`);
     }
     return uploaded;
 }
-async function deleteExistingAssets(octokit, options, newFiles) {
-    const newNames = new Set(newFiles.map((f) => path.basename(f)));
-    const { data: existingAssets } = await octokit.rest.repos.listReleaseAssets({
+function assertUniqueNames(files) {
+    const seen = new Set();
+    for (const file of files) {
+        const name = path.basename(file);
+        if (seen.has(name)) {
+            throw new Error(`Two matched files share the asset name "${name}"; release assets need unique names`);
+        }
+        seen.add(name);
+    }
+}
+async function listExistingAssets(octokit, options) {
+    const assets = await octokit.paginate(octokit.rest.repos.listReleaseAssets, {
         owner: options.owner,
+        per_page: 100,
         release_id: options.releaseId,
         repo: options.repo,
     });
-    for (const asset of existingAssets) {
-        if (newNames.has(asset.name)) {
-            await octokit.rest.repos.deleteReleaseAsset({
-                asset_id: asset.id,
-                owner: options.owner,
-                repo: options.repo,
-            });
-            core.info(`  Deleted existing asset: ${asset.name}`);
-        }
-    }
+    return new Map(assets.map((asset) => [asset.name, asset.id]));
 }
-async function resolveFiles(patterns, workingDirectory) {
+async function replaceAsset(octokit, options, filePath, name, existingId) {
+    if (existingId !== undefined) {
+        await octokit.rest.repos.deleteReleaseAsset({
+            asset_id: existingId,
+            owner: options.owner,
+            repo: options.repo,
+        });
+        core.info(`  Deleted existing asset: ${name}`);
+    }
+    await uploadSingleAsset(octokit, options, filePath, name);
+}
+/**
+ * Globs each include line on its own (with every `!` exclude applied) so `fail-on-unmatched-files` can name the
+ * line that matched nothing, as its input description promises.
+ */
+async function resolveFiles(patterns, workingDirectory, failOnUnmatched) {
     const lines = patterns
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean);
-    const absolutePatterns = lines.map((p) => (path.isAbsolute(p) ? p : path.join(workingDirectory, p)));
-    const globber = await glob.create(absolutePatterns.join('\n'));
-    const files = await globber.glob();
-    return files.filter((f) => fs.statSync(f).isFile());
+    const resolve = (p) => (path.isAbsolute(p) ? p : path.join(workingDirectory, p));
+    const excludes = lines.filter((l) => l.startsWith(EXCLUDE_MARK)).map((l) => `${EXCLUDE_MARK}${resolve(l.slice(1))}`);
+    const includes = lines.filter((l) => !l.startsWith(EXCLUDE_MARK));
+    const files = new Set();
+    for (const line of includes) {
+        const globber = await glob.create([resolve(line), ...excludes].join('\n'));
+        const matched = (await globber.glob()).filter((f) => fs.statSync(f).isFile());
+        if (matched.length === 0 && failOnUnmatched) {
+            throw new Error(`No files matched the pattern: ${line}`);
+        }
+        matched.forEach((f) => files.add(f));
+    }
+    return [...files];
 }
 async function uploadSingleAsset(octokit, options, filePath, name) {
     const data = fs.readFileSync(filePath);
@@ -63990,6 +64021,109 @@ function pickRandom(list) {
 
 /***/ }),
 
+/***/ 5477:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.getCommitData = getCommitData;
+exports.getNextChannelNumber = getNextChannelNumber;
+const core = __importStar(__nccwpck_require__(7484));
+const previous_release_1 = __nccwpck_require__(3134);
+const COMPARE_PER_PAGE = 100;
+/**
+ * Reads every commit between the previous tag and head. A failed compare fails the run: guessing an empty
+ * range would ship a default-bump release with an empty changelog. Only the optional diff degrades.
+ */
+async function getCommitData(octokit, owner, repo, headSha, previousTag, includeDiff) {
+    if (!previousTag) {
+        return { diff: null, hashes: [], messages: [] };
+    }
+    const basehead = `${previousTag}...${headSha}`;
+    const commits = await listCompareCommits(octokit, owner, repo, basehead);
+    const messages = commits.map((c) => c.commit.message).filter((m) => typeof m === 'string');
+    const hashes = commits.map((c) => c.sha).filter((s) => typeof s === 'string');
+    const diff = includeDiff ? await getCompareDiff(octokit, owner, repo, basehead) : null;
+    return { diff, hashes, messages };
+}
+/** The next prerelease number for this version and channel. A failed tag read throws rather than reusing `.1`. */
+async function getNextChannelNumber(octokit, owner, repo, version, channel, prefix) {
+    const pattern = `${prefix}${version.major}.${version.minor}.${version.patch}-${channel}.`;
+    const tags = await (0, previous_release_1.listTags)(octokit, owner, repo);
+    const numbers = tags
+        .filter((name) => name.startsWith(pattern))
+        .map((name) => parseInt(name.substring(pattern.length), 10))
+        .filter((num) => !isNaN(num));
+    return Math.max(0, ...numbers) + 1;
+}
+async function getCompareDiff(octokit, owner, repo, basehead) {
+    try {
+        const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
+            basehead,
+            mediaType: { format: 'diff' },
+            owner,
+            repo,
+        });
+        return data;
+    }
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        core.warning(`Could not read the diff for ${basehead}; continuing without it: ${message}`);
+        return null;
+    }
+}
+async function listCompareCommits(octokit, owner, repo, basehead) {
+    const commits = [];
+    for (let page = 1;; page++) {
+        const { data } = await octokit.rest.repos
+            .compareCommitsWithBasehead({ basehead, owner, page, per_page: COMPARE_PER_PAGE, repo })
+            .catch((error) => {
+            const message = error instanceof Error ? error.message : String(error);
+            throw new Error(`Could not compare ${basehead}: ${message}`);
+        });
+        commits.push(...data.commits);
+        if (data.commits.length === 0 || commits.length >= data.total_commits)
+            return commits;
+    }
+}
+
+
+/***/ }),
+
 /***/ 9407:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
@@ -64031,10 +64165,10 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 const core = __importStar(__nccwpck_require__(7484));
 const github = __importStar(__nccwpck_require__(3228));
-const fs = __importStar(__nccwpck_require__(9896));
 const inputs_1 = __nccwpck_require__(8422);
 const version_1 = __nccwpck_require__(311);
 const bump_1 = __nccwpck_require__(2123);
+const commits_1 = __nccwpck_require__(5477);
 const tags_1 = __nccwpck_require__(9506);
 const previous_release_1 = __nccwpck_require__(3134);
 const template_1 = __nccwpck_require__(5237);
@@ -64044,6 +64178,7 @@ const codename_1 = __nccwpck_require__(9133);
 const llm_1 = __nccwpck_require__(1908);
 const action_footer_1 = __nccwpck_require__(7375);
 const release_1 = __nccwpck_require__(4202);
+const release_text_1 = __nccwpck_require__(6824);
 const assets_1 = __nccwpck_require__(5462);
 const notifications_1 = __nccwpck_require__(3759);
 const summary_1 = __nccwpck_require__(8855);
@@ -64074,59 +64209,6 @@ function collectBumpTexts(bumpSource, messages) {
             return messages;
     }
 }
-async function getCommitData(octokit, owner, repo, headSha, previousTag, includeDiff) {
-    if (!previousTag) {
-        return { diff: null, hashes: [], messages: [] };
-    }
-    try {
-        const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
-            basehead: `${previousTag}...${headSha}`,
-            owner,
-            repo,
-        });
-        const messages = data.commits.map((c) => c.commit.message).filter((m) => typeof m === 'string');
-        const hashes = data.commits.map((c) => c.sha).filter((s) => typeof s === 'string');
-        let diff = null;
-        if (includeDiff) {
-            const { data: diffData } = await octokit.rest.repos.compareCommitsWithBasehead({
-                basehead: `${previousTag}...${headSha}`,
-                mediaType: { format: 'diff' },
-                owner,
-                repo,
-            });
-            diff = diffData;
-        }
-        return { diff, hashes, messages };
-    }
-    catch {
-        core.warning(`Could not compare ${previousTag}...${headSha}`);
-        return { diff: null, hashes: [], messages: [] };
-    }
-}
-async function getNextChannelNumber(octokit, owner, repo, version, channel, prefix) {
-    const pattern = `${prefix}${version.major}.${version.minor}.${version.patch}-${channel}.`;
-    try {
-        const { data: tags } = await octokit.rest.repos.listTags({
-            owner,
-            per_page: 100,
-            repo,
-        });
-        let highest = 0;
-        for (const tag of tags) {
-            if (tag.name.startsWith(pattern)) {
-                const numStr = tag.name.substring(pattern.length);
-                const num = parseInt(numStr, 10);
-                if (!isNaN(num) && num > highest) {
-                    highest = num;
-                }
-            }
-        }
-        return highest + 1;
-    }
-    catch {
-        return 1;
-    }
-}
 async function run() {
     const config = (0, inputs_1.parseInputs)();
     const octokit = github.getOctokit(config.token);
@@ -64139,7 +64221,7 @@ async function run() {
         tagSuffix: config.tagSuffix,
     });
     core.info(previousTag ? `Previous tag: ${previousTag}` : 'No previous tag found');
-    const { diff, hashes, messages } = await getCommitData(octokit, owner, repo, sha, previousTag, config.llmContext === 'diff' || config.llmContext === 'both');
+    const { diff, hashes, messages } = await (0, commits_1.getCommitData)(octokit, owner, repo, sha, previousTag, config.llmContext === 'diff' || config.llmContext === 'both');
     let version;
     if (config.version) {
         const parsed = (0, version_1.parseSemVer)(config.version);
@@ -64158,7 +64240,7 @@ async function run() {
                     core.info(`No previous tag — using initial version ${config.initialVersion}`);
                 }
                 else {
-                    const stripped = (0, tags_1.stripSuffix)(previousTag.replace(config.tagPrefix, ''), config.tagSuffix);
+                    const stripped = (0, tags_1.stripSuffix)((0, tags_1.stripPrefix)(previousTag, config.tagPrefix), config.tagSuffix);
                     const previousVersion = (0, version_1.parseSemVer)(stripped);
                     if (!previousVersion) {
                         throw new Error(`Cannot parse previous tag "${previousTag}" as semver`);
@@ -64197,7 +64279,7 @@ async function run() {
             }
         }
     if (config.channel !== types_1.STABLE_CHANNEL) {
-        const channelNumber = await getNextChannelNumber(octokit, owner, repo, version, config.channel, config.tagPrefix);
+        const channelNumber = await (0, commits_1.getNextChannelNumber)(octokit, owner, repo, version, config.channel, config.tagPrefix);
         version = (0, version_1.applyChannel)(version, config.channel, channelNumber);
     }
     const versionStr = (0, version_1.formatSemVer)(version);
@@ -64256,33 +64338,7 @@ async function run() {
         tag: primaryTag,
         version: versionStr,
     });
-    const DEFAULT_BODY_TEMPLATE = "## What's Changed\n\n{{changelog}}\n\n**Full Changelog**: {{compare_url}}";
-    let body = '';
-    if (config.bodyTemplate) {
-        body = (0, template_1.renderTemplate)(config.bodyTemplate, templateVars);
-    }
-    else if (config.bodyPath) {
-        body = fs.readFileSync(config.bodyPath, 'utf-8');
-        body = (0, template_1.renderTemplate)(body, templateVars);
-    }
-    else if (config.body) {
-        body = (0, template_1.renderTemplate)(config.body, templateVars);
-    }
-    else if (config.changelog) {
-        body = (0, template_1.renderTemplate)(DEFAULT_BODY_TEMPLATE, templateVars);
-    }
-    body = body ? `${body}\n\n${actionFooter}` : actionFooter;
-    let releaseName;
-    if (config.name) {
-        releaseName = (0, template_1.renderTemplate)(config.name, templateVars);
-    }
-    else if (config.nameTemplate) {
-        releaseName = (0, template_1.renderTemplate)(config.nameTemplate, templateVars);
-    }
-    else {
-        releaseName = primaryTag;
-    }
-    templateVars.release_name = releaseName;
+    const { body, releaseName } = (0, release_text_1.buildReleaseText)(config, templateVars, primaryTag, actionFooter);
     if (config.dryRun) {
         core.info('Dry run — no tags or releases will be created');
         setOutputs(primaryTag, versionStr, version, tags, previousTag, compareUrl, codename, releaseName, changelogMd, llmSummary, body, true, false);
@@ -64915,7 +64971,9 @@ async function sendTeams(webhookUrl, message, variables) {
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.findPreviousTag = findPreviousTag;
+exports.listTags = listTags;
 const version_1 = __nccwpck_require__(311);
+const tags_1 = __nccwpck_require__(9506);
 async function findPreviousTag(octokit, owner, repo, strategy, options = {}) {
     switch (strategy) {
         case 'latest-release':
@@ -64925,62 +64983,8 @@ async function findPreviousTag(octokit, owner, repo, strategy, options = {}) {
         case 'specific-tag':
             return options.specificTag ?? null;
         case 'tag-pattern':
-            return findTagByPattern(octokit, owner, repo, options.matchPattern ?? '*');
+            return findTagByPattern(octokit, owner, repo, options.matchPattern ?? '*', options.tagPrefix ?? '', options.tagSuffix ?? '');
     }
-}
-async function findLatestRelease(octokit, owner, repo) {
-    try {
-        const { data } = await octokit.rest.repos.getLatestRelease({
-            owner,
-            repo,
-        });
-        return data.tag_name;
-    }
-    catch {
-        return null;
-    }
-}
-async function findLatestSemVerTag(octokit, owner, repo, prefix, suffix) {
-    const tags = await listTags(octokit, owner, repo);
-    const semverTags = tags
-        .map((tag) => {
-        let versionStr = prefix ? tag.replace(prefix, '') : tag;
-        if (suffix && versionStr.endsWith(suffix)) {
-            versionStr = versionStr.slice(0, -suffix.length);
-        }
-        const parsed = (0, version_1.parseSemVer)(versionStr);
-        return parsed ? { parsed, tag } : null;
-    })
-        .filter((item) => item !== null && !item.parsed.prerelease);
-    if (semverTags.length === 0)
-        return null;
-    semverTags.sort((a, b) => (0, version_1.compareSemVer)(b.parsed, a.parsed));
-    return semverTags[0].tag;
-}
-async function findTagByPattern(octokit, owner, repo, pattern) {
-    const tags = await listTags(octokit, owner, repo);
-    const regex = globToRegex(pattern);
-    const matching = tags.filter((tag) => regex.test(tag));
-    if (matching.length === 0)
-        return null;
-    const semverMatches = matching
-        .map((tag) => {
-        const parsed = (0, version_1.parseSemVer)(tag.replace(/^v/, ''));
-        return parsed ? { parsed, tag } : null;
-    })
-        .filter((item) => item !== null);
-    if (semverMatches.length > 0) {
-        semverMatches.sort((a, b) => (0, version_1.compareSemVer)(b.parsed, a.parsed));
-        return semverMatches[0].tag;
-    }
-    return matching[0];
-}
-function globToRegex(pattern) {
-    const escaped = pattern
-        .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-        .replace(/\*/g, '.*')
-        .replace(/\?/g, '.');
-    return new RegExp(`^${escaped}$`);
 }
 async function listTags(octokit, owner, repo) {
     const tags = [];
@@ -64997,6 +65001,137 @@ async function listTags(octokit, owner, repo) {
             break;
     }
     return tags;
+}
+async function findLatestRelease(octokit, owner, repo) {
+    try {
+        const { data } = await octokit.rest.repos.getLatestRelease({
+            owner,
+            repo,
+        });
+        return data.tag_name;
+    }
+    catch {
+        return null;
+    }
+}
+async function findLatestSemVerTag(octokit, owner, repo, prefix, suffix) {
+    const tags = await listTags(octokit, owner, repo);
+    const semverTags = tags
+        .map((tag) => parseOwnTag(tag, prefix ?? '', suffix ?? ''))
+        .filter((item) => item !== null && !item.parsed.prerelease);
+    if (semverTags.length === 0)
+        return null;
+    semverTags.sort((a, b) => (0, version_1.compareSemVer)(b.parsed, a.parsed));
+    return semverTags[0].tag;
+}
+async function findTagByPattern(octokit, owner, repo, pattern, prefix, suffix) {
+    const tags = await listTags(octokit, owner, repo);
+    const regex = globToRegex(pattern);
+    const matching = tags.filter((tag) => regex.test(tag));
+    if (matching.length === 0)
+        return null;
+    const semverMatches = matching
+        .map((tag) => parseOwnTag(tag, prefix, suffix))
+        .filter((item) => item !== null);
+    if (semverMatches.length > 0) {
+        semverMatches.sort((a, b) => (0, version_1.compareSemVer)(b.parsed, a.parsed));
+        return semverMatches[0].tag;
+    }
+    return matching[0];
+}
+function globToRegex(pattern) {
+    const escaped = pattern
+        .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '.*')
+        .replace(/\?/g, '.');
+    return new RegExp(`^${escaped}$`);
+}
+/** Parses a tag only when it carries this release's prefix and suffix, so another package's tags never compete. */
+function parseOwnTag(tag, prefix, suffix) {
+    if (!tag.startsWith(prefix) || !tag.endsWith(suffix))
+        return null;
+    const parsed = (0, version_1.parseSemVer)((0, tags_1.stripSuffix)((0, tags_1.stripPrefix)(tag, prefix), suffix));
+    return parsed ? { parsed, tag } : null;
+}
+
+
+/***/ }),
+
+/***/ 6824:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.buildReleaseText = buildReleaseText;
+const fs = __importStar(__nccwpck_require__(9896));
+const template_1 = __nccwpck_require__(5237);
+const DEFAULT_BODY_TEMPLATE = "## What's Changed\n\n{{changelog}}\n\n**Full Changelog**: {{compare_url}}";
+/**
+ * Renders the release name, then the body ending with the action footer. The name comes first and is stored in
+ * `variables.release_name`, so a body template can use `{{release_name}}`. A body that already placed the footer
+ * through `{{action_release_footer}}` keeps it where it is, once.
+ */
+function buildReleaseText(config, variables, primaryTag, actionFooter) {
+    const releaseName = getReleaseName(config, variables, primaryTag);
+    variables.release_name = releaseName;
+    const body = renderBodySource(config, variables);
+    if (!body)
+        return { body: actionFooter, releaseName };
+    if (body.includes(actionFooter))
+        return { body, releaseName };
+    return { body: `${body}\n\n${actionFooter}`, releaseName };
+}
+function getReleaseName(config, variables, primaryTag) {
+    if (config.name)
+        return (0, template_1.renderTemplate)(config.name, variables);
+    if (config.nameTemplate)
+        return (0, template_1.renderTemplate)(config.nameTemplate, variables);
+    return primaryTag;
+}
+function renderBodySource(config, variables) {
+    if (config.bodyTemplate)
+        return (0, template_1.renderTemplate)(config.bodyTemplate, variables);
+    if (config.bodyPath)
+        return (0, template_1.renderTemplate)(fs.readFileSync(config.bodyPath, 'utf-8'), variables);
+    if (config.body)
+        return (0, template_1.renderTemplate)(config.body, variables);
+    if (config.changelog)
+        return (0, template_1.renderTemplate)(DEFAULT_BODY_TEMPLATE, variables);
+    return '';
 }
 
 
@@ -65054,17 +65189,7 @@ async function createRelease(octokit, options) {
 }
 async function findExistingRelease(octokit, owner, repo, tag) {
     try {
-        const { data } = await octokit.rest.repos.getReleaseByTag({
-            owner,
-            repo,
-            tag,
-        });
-        return {
-            id: data.id,
-            tag: data.tag_name,
-            uploadUrl: data.upload_url,
-            url: data.html_url,
-        };
+        return await findReleaseInList(octokit, owner, repo, tag);
     }
     catch {
         return null;
@@ -65092,6 +65217,17 @@ async function createNewRelease(octokit, options) {
         uploadUrl: data.upload_url,
         url: data.html_url,
     };
+}
+/** Lists releases rather than calling getReleaseByTag, which returns published releases only and never a draft. */
+async function findReleaseInList(octokit, owner, repo, tag) {
+    const pages = octokit.paginate.iterator(octokit.rest.repos.listReleases, { owner, per_page: 100, repo });
+    for await (const { data } of pages) {
+        const release = data.find((r) => r.tag_name === tag);
+        if (release) {
+            return { id: release.id, tag: release.tag_name, uploadUrl: release.upload_url, url: release.html_url };
+        }
+    }
+    return null;
 }
 async function handleExisting(octokit, options, existing) {
     switch (options.ifExists) {
@@ -65252,7 +65388,7 @@ function buildSummaryMarkdown(variables, options) {
     lines.push(`# ${title}`);
     lines.push('');
     if (options.dryRun) {
-        lines.push('> **Dry run** — no tags, releases, or commits were created.');
+        lines.push('> **Dry run** — no tags or releases were created.');
         lines.push('');
     }
     else if (!options.created) {
@@ -65351,6 +65487,9 @@ function formatTag(version, prefix, suffix = '') {
 }
 function getTagsForStrategy(version, prefix, strategy, suffix = '') {
     const fullTag = formatTag(version, prefix, suffix);
+    // Floating tags (v1, v1.3) are what consumers pin; a prerelease must never move them.
+    if (version.prerelease)
+        return [fullTag];
     switch (strategy) {
         case 'all':
             return [fullTag, formatMinorTag(version, prefix, suffix), formatMajorTag(version, prefix, suffix)];

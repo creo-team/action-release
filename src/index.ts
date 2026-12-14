@@ -1,6 +1,5 @@
 import * as core from '@actions/core'
 import * as github from '@actions/github'
-import * as fs from 'fs'
 import { parseInputs } from './inputs'
 import {
 	applyChannel,
@@ -11,15 +10,17 @@ import {
 	readVersionFromPackageJson,
 } from './version'
 import { detectBumpFromMessages } from './bump'
-import { buildCompareUrl, getTagsForStrategy, stripSuffix } from './tags'
+import { getCommitData, getNextChannelNumber } from './commits'
+import { buildCompareUrl, getTagsForStrategy, stripPrefix, stripSuffix } from './tags'
 import { findPreviousTag } from './previous-release'
-import { buildTemplateVariables, renderTemplate } from './template'
+import { buildTemplateVariables } from './template'
 import { formatRawChanges, generateChangelog } from './changelog'
 import { updateChangelogFile } from './changelog-file'
 import { generateCodename, getExistingReleaseNames } from './codename'
 import { generateLlmReleaseNotes } from './llm'
 import { buildActionFooter } from './action-footer'
 import { createOrUpdateTag, createRelease, findExistingRelease } from './release'
+import { buildReleaseText } from './release-text'
 import { uploadAssets } from './assets'
 import { sendNotifications } from './notifications'
 import { writeStepSummary } from './summary'
@@ -52,81 +53,6 @@ function collectBumpTexts(bumpSource: string, messages: string[]): string[] {
 		}
 		default:
 			return messages
-	}
-}
-
-async function getCommitData(
-	octokit: ReturnType<typeof github.getOctokit>,
-	owner: string,
-	repo: string,
-	headSha: string,
-	previousTag: null | string,
-	includeDiff: boolean,
-): Promise<{ diff: null | string; hashes: string[]; messages: string[] }> {
-	if (!previousTag) {
-		return { diff: null, hashes: [], messages: [] }
-	}
-
-	try {
-		const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
-			basehead: `${previousTag}...${headSha}`,
-			owner,
-			repo,
-		})
-
-		const messages = data.commits.map((c) => c.commit.message).filter((m): m is string => typeof m === 'string')
-		const hashes = data.commits.map((c) => c.sha).filter((s): s is string => typeof s === 'string')
-
-		let diff: null | string = null
-		if (includeDiff) {
-			const { data: diffData } = await octokit.rest.repos.compareCommitsWithBasehead({
-				basehead: `${previousTag}...${headSha}`,
-				mediaType: { format: 'diff' },
-				owner,
-				repo,
-			})
-			diff = diffData as unknown as string
-		}
-
-		return { diff, hashes, messages }
-	} catch {
-		core.warning(`Could not compare ${previousTag}...${headSha}`)
-
-		return { diff: null, hashes: [], messages: [] }
-	}
-}
-
-async function getNextChannelNumber(
-	octokit: ReturnType<typeof github.getOctokit>,
-	owner: string,
-	repo: string,
-	version: SemVer,
-	channel: string,
-	prefix: string,
-): Promise<number> {
-	const pattern = `${prefix}${version.major}.${version.minor}.${version.patch}-${channel}.`
-
-	try {
-		const { data: tags } = await octokit.rest.repos.listTags({
-			owner,
-			per_page: 100,
-			repo,
-		})
-
-		let highest = 0
-		for (const tag of tags) {
-			if (tag.name.startsWith(pattern)) {
-				const numStr = tag.name.substring(pattern.length)
-				const num = parseInt(numStr, 10)
-				if (!isNaN(num) && num > highest) {
-					highest = num
-				}
-			}
-		}
-
-		return highest + 1
-	} catch {
-		return 1
 	}
 }
 
@@ -169,7 +95,7 @@ async function run(): Promise<void> {
 					version = parsed
 					core.info(`No previous tag — using initial version ${config.initialVersion}`)
 				} else {
-					const stripped = stripSuffix(previousTag.replace(config.tagPrefix, ''), config.tagSuffix)
+					const stripped = stripSuffix(stripPrefix(previousTag, config.tagPrefix), config.tagSuffix)
 					const previousVersion = parseSemVer(stripped)
 					if (!previousVersion) {
 						throw new Error(`Cannot parse previous tag "${previousTag}" as semver`)
@@ -295,32 +221,7 @@ async function run(): Promise<void> {
 		version: versionStr,
 	})
 
-	const DEFAULT_BODY_TEMPLATE = "## What's Changed\n\n{{changelog}}\n\n**Full Changelog**: {{compare_url}}"
-
-	let body = ''
-	if (config.bodyTemplate) {
-		body = renderTemplate(config.bodyTemplate, templateVars)
-	} else if (config.bodyPath) {
-		body = fs.readFileSync(config.bodyPath, 'utf-8')
-		body = renderTemplate(body, templateVars)
-	} else if (config.body) {
-		body = renderTemplate(config.body, templateVars)
-	} else if (config.changelog) {
-		body = renderTemplate(DEFAULT_BODY_TEMPLATE, templateVars)
-	}
-
-	body = body ? `${body}\n\n${actionFooter}` : actionFooter
-
-	let releaseName: string
-	if (config.name) {
-		releaseName = renderTemplate(config.name, templateVars)
-	} else if (config.nameTemplate) {
-		releaseName = renderTemplate(config.nameTemplate, templateVars)
-	} else {
-		releaseName = primaryTag
-	}
-
-	templateVars.release_name = releaseName
+	const { body, releaseName } = buildReleaseText(config, templateVars, primaryTag, actionFooter)
 
 	if (config.dryRun) {
 		core.info('Dry run — no tags or releases will be created')

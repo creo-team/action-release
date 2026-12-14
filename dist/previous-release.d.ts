@@ -7,4 +7,5 @@ export declare function findPreviousTag(octokit: Octokit, owner: string, repo: s
     tagPrefix?: string;
     tagSuffix?: string;
 }): Promise<null | string>;
+export declare function listTags(octokit: Octokit, owner: string, repo: string): Promise<string[]>;
 export {};

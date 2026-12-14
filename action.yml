@@ -161,7 +161,7 @@ inputs:
   # Changelog File
   # ============================================================================
   update-changelog:
-    description: 'Prepend the release entry to a changelog file.'
+    description: 'Prepend the release entry to a changelog file in the workspace. The action does not commit it; commit it in a later step if you want it kept.'
     required: false
     default: 'false'
   changelog-path:
@@ -254,7 +254,7 @@ inputs:
   # Behavior
   # ============================================================================
   dry-run:
-    description: 'Preview the release without creating tags, releases, or commits.'
+    description: 'Preview the release without creating tags or releases.'
     required: false
     default: 'false'
   token:

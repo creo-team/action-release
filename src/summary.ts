@@ -26,7 +26,7 @@ export function buildSummaryMarkdown(variables: TemplateVariables, options: Summ
 	lines.push('')
 
 	if (options.dryRun) {
-		lines.push('> **Dry run** — no tags, releases, or commits were created.')
+		lines.push('> **Dry run** — no tags or releases were created.')
 		lines.push('')
 	} else if (!options.created) {
 		lines.push('> **Skipped** — this release already exists.')

@@ -16,74 +16,115 @@ export interface UploadAssetsOptions {
 
 type Octokit = ReturnType<typeof github.getOctokit>
 
+const EXCLUDE_MARK = '!'
+
+/**
+ * Uploads the matched files to the release. Any failed upload fails the step, so a release is never reported
+ * green without its assets; an existing asset is replaced only as its new file goes up.
+ */
 export async function uploadAssets(octokit: Octokit, options: UploadAssetsOptions): Promise<string[]> {
-	const files = await resolveFiles(options.patterns, options.workingDirectory)
+	const files = await resolveFiles(options.patterns, options.workingDirectory, options.failOnUnmatched)
 
 	if (files.length === 0) {
-		if (options.failOnUnmatched) {
-			throw new Error('No files matched the provided patterns')
-		}
 		core.info('No files matched — skipping asset upload')
 
 		return []
 	}
 
+	assertUniqueNames(files)
 	core.info(`Uploading ${files.length} asset(s)`)
 
-	if (options.overwrite) {
-		await deleteExistingAssets(octokit, options, files)
-	}
-
+	const existing = options.overwrite ? await listExistingAssets(octokit, options) : new Map<string, number>()
 	const uploaded: string[] = []
+	const failed: string[] = []
 
 	for (const filePath of files) {
 		const name = path.basename(filePath)
 		try {
-			await uploadSingleAsset(octokit, options, filePath, name)
+			await replaceAsset(octokit, options, filePath, name, existing.get(name))
 			uploaded.push(name)
 			core.info(`  Uploaded: ${name}`)
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error)
-			core.warning(`  Failed to upload ${name}: ${message}`)
+			core.error(`  Failed to upload ${name}: ${message}`)
+			failed.push(name)
 		}
+	}
+
+	if (failed.length > 0) {
+		throw new Error(`Failed to upload ${failed.length} asset(s): ${failed.join(', ')}`)
 	}
 
 	return uploaded
 }
 
-async function deleteExistingAssets(octokit: Octokit, options: UploadAssetsOptions, newFiles: string[]): Promise<void> {
-	const newNames = new Set(newFiles.map((f) => path.basename(f)))
+function assertUniqueNames(files: string[]): void {
+	const seen = new Set<string>()
 
-	const { data: existingAssets } = await octokit.rest.repos.listReleaseAssets({
+	for (const file of files) {
+		const name = path.basename(file)
+		if (seen.has(name)) {
+			throw new Error(`Two matched files share the asset name "${name}"; release assets need unique names`)
+		}
+		seen.add(name)
+	}
+}
+
+async function listExistingAssets(octokit: Octokit, options: UploadAssetsOptions): Promise<Map<string, number>> {
+	const assets = await octokit.paginate(octokit.rest.repos.listReleaseAssets, {
 		owner: options.owner,
+		per_page: 100,
 		release_id: options.releaseId,
 		repo: options.repo,
 	})
 
-	for (const asset of existingAssets) {
-		if (newNames.has(asset.name)) {
-			await octokit.rest.repos.deleteReleaseAsset({
-				asset_id: asset.id,
-				owner: options.owner,
-				repo: options.repo,
-			})
-			core.info(`  Deleted existing asset: ${asset.name}`)
-		}
-	}
+	return new Map(assets.map((asset) => [asset.name, asset.id]))
 }
 
-async function resolveFiles(patterns: string, workingDirectory: string): Promise<string[]> {
+async function replaceAsset(
+	octokit: Octokit,
+	options: UploadAssetsOptions,
+	filePath: string,
+	name: string,
+	existingId: number | undefined,
+): Promise<void> {
+	if (existingId !== undefined) {
+		await octokit.rest.repos.deleteReleaseAsset({
+			asset_id: existingId,
+			owner: options.owner,
+			repo: options.repo,
+		})
+		core.info(`  Deleted existing asset: ${name}`)
+	}
+
+	await uploadSingleAsset(octokit, options, filePath, name)
+}
+
+/**
+ * Globs each include line on its own (with every `!` exclude applied) so `fail-on-unmatched-files` can name the
+ * line that matched nothing, as its input description promises.
+ */
+async function resolveFiles(patterns: string, workingDirectory: string, failOnUnmatched: boolean): Promise<string[]> {
 	const lines = patterns
 		.split('\n')
 		.map((l) => l.trim())
 		.filter(Boolean)
+	const resolve = (p: string): string => (path.isAbsolute(p) ? p : path.join(workingDirectory, p))
+	const excludes = lines.filter((l) => l.startsWith(EXCLUDE_MARK)).map((l) => `${EXCLUDE_MARK}${resolve(l.slice(1))}`)
+	const includes = lines.filter((l) => !l.startsWith(EXCLUDE_MARK))
+	const files = new Set<string>()
 
-	const absolutePatterns = lines.map((p) => (path.isAbsolute(p) ? p : path.join(workingDirectory, p)))
+	for (const line of includes) {
+		const globber = await glob.create([resolve(line), ...excludes].join('\n'))
+		const matched = (await globber.glob()).filter((f) => fs.statSync(f).isFile())
 
-	const globber = await glob.create(absolutePatterns.join('\n'))
-	const files = await globber.glob()
+		if (matched.length === 0 && failOnUnmatched) {
+			throw new Error(`No files matched the pattern: ${line}`)
+		}
+		matched.forEach((f) => files.add(f))
+	}
 
-	return files.filter((f) => fs.statSync(f).isFile())
+	return [...files]
 }
 
 async function uploadSingleAsset(

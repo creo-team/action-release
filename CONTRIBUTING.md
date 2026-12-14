@@ -25,7 +25,7 @@ npm run build
 
 ## Release
 
-Trunk-based. Bump `version` in `package.json`, push `main`. The release workflow uses this action to create tags and releases. Runs when `package.json` changes.
+Trunk-based. Bump `version` in `package.json`, push `main`. The `release` job in [ci.yml](.github/workflows/ci.yml) uses this action to create tags and releases. It runs on every push to `main` (or a manual dispatch) once the `ci` job has passed, and picks the version from commit messages (`version-source: auto`).
 
 ## Project docs
 

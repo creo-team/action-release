@@ -1,6 +1,7 @@
 import type * as github from '@actions/github'
 import { compareSemVer, parseSemVer } from './version'
-import type { PreviousReleaseStrategy } from './types'
+import { stripPrefix, stripSuffix } from './tags'
+import type { PreviousReleaseStrategy, SemVer } from './types'
 
 type Octokit = ReturnType<typeof github.getOctokit>
 
@@ -24,8 +25,35 @@ export async function findPreviousTag(
 		case 'specific-tag':
 			return options.specificTag ?? null
 		case 'tag-pattern':
-			return findTagByPattern(octokit, owner, repo, options.matchPattern ?? '*')
+			return findTagByPattern(
+				octokit,
+				owner,
+				repo,
+				options.matchPattern ?? '*',
+				options.tagPrefix ?? '',
+				options.tagSuffix ?? '',
+			)
 	}
+}
+
+export async function listTags(octokit: Octokit, owner: string, repo: string): Promise<string[]> {
+	const tags: string[] = []
+	const PER_PAGE = 100
+
+	for (let page = 1; page <= 10; page++) {
+		const { data } = await octokit.rest.repos.listTags({
+			owner,
+			page,
+			per_page: PER_PAGE,
+			repo,
+		})
+
+		tags.push(...data.map((t) => t.name))
+
+		if (data.length < PER_PAGE) break
+	}
+
+	return tags
 }
 
 async function findLatestRelease(octokit: Octokit, owner: string, repo: string): Promise<null | string> {
@@ -51,15 +79,7 @@ async function findLatestSemVerTag(
 	const tags = await listTags(octokit, owner, repo)
 
 	const semverTags = tags
-		.map((tag) => {
-			let versionStr = prefix ? tag.replace(prefix, '') : tag
-			if (suffix && versionStr.endsWith(suffix)) {
-				versionStr = versionStr.slice(0, -suffix.length)
-			}
-			const parsed = parseSemVer(versionStr)
-
-			return parsed ? { parsed, tag } : null
-		})
+		.map((tag) => parseOwnTag(tag, prefix ?? '', suffix ?? ''))
 		.filter(
 			(item): item is { parsed: NonNullable<typeof item>['parsed']; tag: string } =>
 				item !== null && !item.parsed.prerelease,
@@ -77,6 +97,8 @@ async function findTagByPattern(
 	owner: string,
 	repo: string,
 	pattern: string,
+	prefix: string,
+	suffix: string,
 ): Promise<null | string> {
 	const tags = await listTags(octokit, owner, repo)
 	const regex = globToRegex(pattern)
@@ -85,11 +107,7 @@ async function findTagByPattern(
 	if (matching.length === 0) return null
 
 	const semverMatches = matching
-		.map((tag) => {
-			const parsed = parseSemVer(tag.replace(/^v/, ''))
-
-			return parsed ? { parsed, tag } : null
-		})
+		.map((tag) => parseOwnTag(tag, prefix, suffix))
 		.filter((item): item is NonNullable<typeof item> => item !== null)
 
 	if (semverMatches.length > 0) {
@@ -110,22 +128,11 @@ function globToRegex(pattern: string): RegExp {
 	return new RegExp(`^${escaped}$`)
 }
 
-async function listTags(octokit: Octokit, owner: string, repo: string): Promise<string[]> {
-	const tags: string[] = []
-	const PER_PAGE = 100
+/** Parses a tag only when it carries this release's prefix and suffix, so another package's tags never compete. */
+function parseOwnTag(tag: string, prefix: string, suffix: string): { parsed: SemVer; tag: string } | null {
+	if (!tag.startsWith(prefix) || !tag.endsWith(suffix)) return null
 
-	for (let page = 1; page <= 10; page++) {
-		const { data } = await octokit.rest.repos.listTags({
-			owner,
-			page,
-			per_page: PER_PAGE,
-			repo,
-		})
+	const parsed = parseSemVer(stripSuffix(stripPrefix(tag, prefix), suffix))
 
-		tags.push(...data.map((t) => t.name))
-
-		if (data.length < PER_PAGE) break
-	}
-
-	return tags
+	return parsed ? { parsed, tag } : null
 }
